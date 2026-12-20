@@ -18,7 +18,7 @@ h1{margin:2px 0 2px;font-size:clamp(16px,2.6vw,28px);font-weight:900;line-height
 .legend{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
 #lg{display:contents}
 .lg{display:flex;align-items:center;gap:6px;font-weight:700;font-size:13px;cursor:pointer;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:#fff}
-.lg img{width:24px;height:24px;border-radius:50%;object-fit:cover}
+.lg .av{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:900;font-size:11px}
 .live{font-size:12px;font-weight:800;color:var(--green);margin-left:auto;white-space:nowrap}
 .live.off{color:#f59e0b}
 .wrap{flex:1;min-height:0}
@@ -31,7 +31,7 @@ svg{width:100%;height:100%;display:block}
 #ch{display:flex;gap:8px;flex-wrap:wrap}
 .ch{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:12px;border:2px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;font-weight:700;font-size:14px;font-family:inherit;transition:border-color .15s,background .15s}
 .ch:hover{border-color:#cbd5e1}
-.ch img{width:28px;height:28px;border-radius:50%;object-fit:cover}
+.ch .av{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:900;font-size:12px}
 .ch .ck{width:20px;height:20px;border-radius:6px;border:2px solid var(--line);display:grid;place-items:center;color:transparent;font-size:13px}
 .ch.on{border-color:var(--green);background:#f0fdf4}
 .ch.on .ck{background:var(--green);border-color:var(--green);color:#fff}
@@ -44,8 +44,9 @@ svg{width:100%;height:100%;display:block}
 .sm:hover{border-color:#cbd5e1}
 .mb{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px}
 .mb.open{display:flex}
-.md{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:16px;max-width:600px;width:100%;max-height:90vh;overflow:auto;padding:20px}
+.md{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:16px;max-width:600px;width:100%;max-height:90vh;overflow:auto;padding:20px;text-align:center}
 .md h2{margin:0 0 12px;font-size:19px}
+.md .big{width:160px;height:160px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:900;font-size:64px;margin:10px auto 20px}
 .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#111827;color:#fff;padding:12px 18px;border-radius:12px;font-weight:700;font-size:14px;opacity:0;transition:.25s;z-index:99;max-width:90vw;text-align:center;pointer-events:none}
 .toast.show{opacity:1}
@@ -53,7 +54,7 @@ svg{width:100%;height:100%;display:block}
   .card{padding:10px 10px}
   .bar{gap:8px}.bar b{width:100%}
   .go{width:100%;margin:0}
-  .ch img{width:24px;height:24px}
+  .ch .av{width:24px;height:24px;font-size:11px}
 }
 </style>
 </head>
@@ -76,9 +77,9 @@ svg{width:100%;height:100%;display:block}
   </section>
 </div>
 
-<div class="mb" id="mPh"><div class="md" style="text-align:center">
+<div class="mb" id="mPh"><div class="md">
   <h2 id="vt"></h2>
-  <img id="pimg" alt="" style="width:100%;max-height:70vh;object-fit:contain;border-radius:12px">
+  <div id="pav" class="big"></div>
   <div class="row"><button class="sm" data-x="mPh">Fermer</button></div>
 </div></div>
 <div class="toast" id="toast"></div>
@@ -87,7 +88,7 @@ svg{width:100%;height:100%;display:block}
 <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
 <script>
-/* ============ CONFIGURATION FIREBASE (vos identifiants) ============ */
+/* ============ CONFIGURATION FIREBASE ============ */
 const firebaseConfig = {
   apiKey:            "AIzaSyBd-voLVXybON0pZkl9DI22MLx7zsND9PE",
   authDomain:        "sondage-ada.firebaseapp.com",
@@ -98,7 +99,7 @@ const firebaseConfig = {
   appId:             "1:989145659866:web:0f1f20c23094ce9cb6e8e3"
 };
 
-/* ============ RAPPEL : règles Realtime Database à coller dans la console ============
+/* ============ RÈGLES REALTIME DATABASE (à coller dans la console) ============
 {
   "rules": {
     "sondage": {
@@ -116,12 +117,17 @@ const firebaseConfig = {
 
 const $  = id => document.getElementById(id);
 const esc = s => String(s).replace(/[<>&"']/g, c => ({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;","'":"&apos;"}[c]));
-const svgUri = s => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s);
-const initial = (n,col) => svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><circle cx="60" cy="60" r="60" fill="${col}"/><text x="60" y="80" font-size="58" font-weight="800" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">${esc((String(n).trim()[0]||"?").toUpperCase())}</text></svg>`);
-const photoOf = c => c.photo || initial(c.nom, c.color);
+
+/* ---------- initiales des candidats ---------- */
+const initialsOf = nom => {
+  const parts = String(nom).trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0,2).toUpperCase();
+  return (parts[0][0] + parts[parts.length-1][0]).toUpperCase();
+};
 const nameOf  = id => (CANDS.find(c => c.id === id) || {nom:"?"}).nom;
 
-/* ---------------- constantes de tracé ---------------- */
+/* ---------- constantes de tracé ---------- */
 const WIN  = 15;
 const RAMP = 1200;
 const STEP = 0.25;
@@ -129,19 +135,20 @@ const L = 56, R = 960, T = 30, B = 390, XN = 520;
 const PPS = (XN - L) / WIN;
 const yOf = v => B - (Math.max(0, Math.min(100, v)) / 100) * (B - T);
 
+/* ⚠️ Les candidats n’ont PLUS de photo — uniquement initiales + couleur */
 const CANDS = [
-  { id:"a", nom:"Thierno",    color:"#2563eb", photo:"thierno.jpg", poster:"affiche-thierno.jpg" },
-  { id:"b", nom:"Ousmane Ba", color:"#ef6b5b", photo:"ousmane.jpg", poster:"affiche-ousmane.jpg" }
+  { id:"a", nom:"Thierno",    color:"#2563eb" },
+  { id:"b", nom:"Ousmane Ba", color:"#ef6b5b" }
 ];
 const IDX = {}; CANDS.forEach((c,i) => IDX[c.id] = i);
 
-/* ---------------- état ---------------- */
+/* ---------- état ---------- */
 const state = { ev: [], voted:false, pick:null, online:false };
 let pulse = null, pulseUntil = 0;
 let clockOffset = 0;
 const nowMs = () => Date.now() + clockOffset;
 
-/* ---------------- stockage local ---------------- */
+/* ---------- stockage local ---------- */
 const K_EV = "sondage_ada_ev_v3", K_VK = "ada_voted_v3", K_DK = "ada_device_v3", K_PEND = "ada_pending_v3";
 const lsGet = k => { try { return localStorage.getItem(k); } catch(e) { return null; } };
 const lsSet = (k,v) => { try { localStorage.setItem(k,v); } catch(e){} };
@@ -159,7 +166,7 @@ const markLocally = () => { lsSet(K_VK,"1"); setCookie(K_VK,"1"); };
 const readPending = () => { try { return JSON.parse(lsGet(K_PEND) || "null"); } catch(e){ return null; } };
 const saveLocal   = () => { try { lsSet(K_EV, JSON.stringify(state.ev.slice(-2000))); } catch(e){} };
 
-/* ---------------- cache des cumuls ---------------- */
+/* ---------- cache des cumuls ---------- */
 let CACHE = { list: [] };
 function rebuildCache(){
   const cnt = new Array(CANDS.length).fill(0);
@@ -209,6 +216,7 @@ function pathOf(p, top, bot){
   return d;
 }
 
+/* ---------- construction du SVG (une seule fois) ---------- */
 let chartEls = null;
 function buildChart(){
   const svg = $("chart");
@@ -216,13 +224,13 @@ function buildChart(){
   CANDS.forEach(c => { h += `<path data-p="${c.id}" fill="none" stroke="${c.color}" stroke-linecap="round" stroke-linejoin="round"/>`; });
   h += `</g><g id="gMarks">`;
   CANDS.forEach(c => {
+    /* Avatar SVG : cercle coloré + initiales (pas de photo) */
     h += `<g data-k="${c.id}" style="cursor:pointer">`
        +   `<line stroke="${c.color}" stroke-width="3" stroke-dasharray="5 5"/>`
        +   `<circle class="mDot" r="6" fill="#fff" stroke="${c.color}" stroke-width="3.5"/>`
        +   `<circle class="mBg" fill="#fff"/>`
-       +   `<circle class="mRing" fill="none" stroke="${c.color}" stroke-width="5"/>`
-       +   `<clipPath id="cp-${c.id}"><circle class="mClip"/></clipPath>`
-       +   `<image class="mPh" preserveAspectRatio="xMidYMid slice" clip-path="url(#cp-${c.id})" href="${esc(photoOf(c))}"/>`
+       +   `<circle class="mAv" fill="${c.color}"/>`
+       +   `<text class="mInit" fill="#fff" font-weight="900" text-anchor="middle" dominant-baseline="central"></text>`
        +   `<text class="cl mT1"></text>`
        +   `<text class="cl mT2" fill="${c.color}"></text>`
        + `</g>`;
@@ -238,15 +246,15 @@ function buildChart(){
       line: g.querySelector("line"),
       dot:  g.querySelector(".mDot"),
       bg:   g.querySelector(".mBg"),
-      ring: g.querySelector(".mRing"),
-      clip: g.querySelector(".mClip"),
-      ph:   g.querySelector(".mPh"),
+      av:   g.querySelector(".mAv"),
+      init: g.querySelector(".mInit"),
       t1:   g.querySelector(".mT1"),
       t2:   g.querySelector(".mT2")
     };
   });
 }
 
+/* ---------- rendu ---------- */
 function render(){
   if (!chartEls) return;
   const now  = nowMs();
@@ -257,6 +265,7 @@ function render(){
   let minIdx = list.length;
   while (minIdx > 0 && list[minIdx-1].t >= startTime) minIdx--;
 
+  /* grille */
   let g = "";
   for (let p = 0; p <= 100; p += 10){
     const y = yOf(p);
@@ -276,6 +285,7 @@ function render(){
     +  `<text class="ax" x="${XN}" y="${B+40}" text-anchor="middle">maintenant</text>`;
   chartEls.grid.innerHTML = g;
 
+  /* courbes */
   const steps = Math.round(WIN / STEP);
   const hist = [];
   for (let k = 0; k <= steps; k++){
@@ -293,6 +303,7 @@ function render(){
     el.setAttribute("stroke-width", (hot && pulse === c.id) ? 7 : W);
   });
 
+  /* pastilles */
   const cur = percentagesAt(now, minIdx);
   const rr = 38, GAP = rr * 2 + 6, TOP = rr + 14, BOT = B + 4, MID = (T + B) / 2;
   const want = cur.v.map(v => MID + (yOf(v) - MID) * 0.5);
@@ -316,11 +327,11 @@ function render(){
     m.line.setAttribute("x1", cx); m.line.setAttribute("x2", cx);
     m.line.setAttribute("y1", cy); m.line.setAttribute("y2", yy);
     m.dot.setAttribute("cx", cx);  m.dot.setAttribute("cy", cy);
-    m.bg.setAttribute("cx", cx);   m.bg.setAttribute("cy", yy);   m.bg.setAttribute("r", rr + 1);
-    m.ring.setAttribute("cx", cx); m.ring.setAttribute("cy", yy); m.ring.setAttribute("r", rr);
-    m.clip.setAttribute("cx", cx); m.clip.setAttribute("cy", yy); m.clip.setAttribute("r", rr - 5);
-    m.ph.setAttribute("x", cx - rr + 5); m.ph.setAttribute("y", yy - rr + 5);
-    m.ph.setAttribute("width", (rr - 5) * 2); m.ph.setAttribute("height", (rr - 5) * 2);
+    m.bg.setAttribute("cx", cx);   m.bg.setAttribute("cy", yy);  m.bg.setAttribute("r", rr + 1);
+    m.av.setAttribute("cx", cx);   m.av.setAttribute("cy", yy);  m.av.setAttribute("r", rr);
+    m.init.setAttribute("x", cx);  m.init.setAttribute("y", yy);
+    m.init.setAttribute("font-size", Math.round(rr * 0.9));
+    m.init.textContent = initialsOf(c.nom);
     m.t1.setAttribute("x", cx + rr + 14); m.t1.setAttribute("y", yy - 4);
     m.t1.textContent = (rank ? (rank === 1 ? "1er" : rank + "e") + " · " : "") + nm;
     m.t2.setAttribute("x", cx + rr + 14); m.t2.setAttribute("y", yy + 20);
@@ -333,14 +344,20 @@ function render(){
   live.classList.toggle("off", !state.online);
 }
 
+/* ---------- légende / boutons ---------- */
 function labels(){
   const lg = $("lg"), ch = $("ch");
   if (lg.dataset.built !== "1"){
     lg.innerHTML = CANDS.map(c =>
-      `<div class="lg" data-id="${c.id}" style="color:${c.color}"><img src="${esc(photoOf(c))}" alt=""><span>${esc(c.nom)}</span></div>`
+      `<div class="lg" data-id="${c.id}" style="color:${c.color}">`
+      + `<span class="av" style="background:${c.color}">${initialsOf(c.nom)}</span>`
+      + `<span>${esc(c.nom)}</span></div>`
     ).join("");
     ch.innerHTML = CANDS.map(c =>
-      `<button class="ch" data-id="${c.id}"><span class="ck">✓</span><img src="${esc(photoOf(c))}" alt=""><span>${esc(c.nom)}</span></button>`
+      `<button class="ch" data-id="${c.id}">`
+      + `<span class="ck">✓</span>`
+      + `<span class="av" style="background:${c.color}">${initialsOf(c.nom)}</span>`
+      + `<span>${esc(c.nom)}</span></button>`
     ).join("");
     lg.dataset.built = "1";
   }
@@ -359,7 +376,7 @@ function toast(m){
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 3000);
 }
 
-/* ---------------- Firebase ---------------- */
+/* ---------- Firebase ---------- */
 let db = null;
 
 function initFirebase(){
@@ -427,6 +444,7 @@ function loadLocal(){
   rebuildCache();
 }
 
+/* ---------- vote ---------- */
 function submitVote(){
   if (state.voted){ toast("Vous avez déjà voté sur cet appareil."); return; }
   if (!state.pick){ toast("Choisissez d’abord un candidat."); return; }
@@ -459,6 +477,7 @@ function submitVote(){
   }
 }
 
+/* ---------- interactions ---------- */
 $("ch").addEventListener("click", e => {
   const b = e.target.closest(".ch");
   if (!b || state.voted) return;
@@ -479,12 +498,15 @@ function vid(id){
   const c = CANDS.find(c => c.id === id);
   if (!c) return;
   $("vt").textContent = c.nom;
-  $("pimg").src = c.poster || photoOf(c);
+  const av = $("pav");
+  av.style.background = c.color;
+  av.textContent = initialsOf(c.nom);
   $("mPh").classList.add("open");
 }
 document.querySelectorAll("[data-x]").forEach(b => b.onclick = () => $(b.dataset.x).classList.remove("open"));
 document.querySelectorAll(".mb").forEach(m => m.addEventListener("click", e => { if (e.target === m) m.classList.remove("open"); }));
 
+/* ---------- démarrage ---------- */
 loadLocal();
 buildChart();
 labels();
