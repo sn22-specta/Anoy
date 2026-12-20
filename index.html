@@ -19,7 +19,8 @@ h1{margin:2px 0 2px;font-size:clamp(16px,2.6vw,28px);font-weight:900;line-height
 #lg{display:contents}
 .lg{display:flex;align-items:center;gap:6px;font-weight:700;font-size:13px;cursor:pointer;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:#fff}
 .lg img{width:24px;height:24px;border-radius:50%;object-fit:cover}
-.live{font-size:12px;font-weight:800;color:var(--green);margin-left:auto}
+.live{font-size:12px;font-weight:800;color:var(--green);margin-left:auto;white-space:nowrap}
+.live.off{color:#f59e0b}
 .wrap{flex:1;min-height:0}
 svg{width:100%;height:100%;display:block}
 .gl{stroke:#f1f5f9;stroke-width:1}
@@ -65,7 +66,7 @@ svg{width:100%;height:100%;display:block}
   <p class="sub">Comparaison des deux candidats (évolution en direct)</p>
 
   <section class="card">
-    <div class="legend"><div id="lg"></div><span class="live" id="tot">● En direct</span></div>
+    <div class="legend"><div id="lg"></div><span class="live" id="tot">● Connexion…</span></div>
     <div class="wrap"><svg id="chart" viewBox="0 0 1000 450" preserveAspectRatio="xMidYMid meet" aria-label="Évolution des intentions de vote"></svg></div>
     <div class="bar">
       <b>VOTEZ POUR :</b>
@@ -82,111 +83,458 @@ svg{width:100%;height:100%;display:block}
 </div></div>
 <div class="toast" id="toast"></div>
 
+<!-- ===================== FIREBASE ===================== -->
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
 <script>
-const $=id=>document.getElementById(id);
-const KEY="sondage_ada_v2",VK="ada_voted_v2",WIN=15,RAMP=1200;
-const PAL=["#2563eb","#ef6b5b","#8b5cf6","#f59e0b","#0891b2","#db2777"];
-const PH1="thierno.jpg";
-const PO1="affiche-thierno.jpg";
-const PO2="affiche-ousmane.jpg";
-const PH2="ousmane.jpg";
-const esc=s=>String(s).replace(/[<>&"']/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;","'":"&apos;"}[c]));
-const svgUri=s=>"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(s);
-const initial=(n,col)=>svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><circle cx="60" cy="60" r="60" fill="${col}"/><text x="60" y="80" font-size="58" font-weight="800" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">${esc((String(n).trim()[0]||"?").toUpperCase())}</text></svg>`);
-const photoOf=c=>c.photo||initial(c.nom,c.color);
-const def=()=>({cands:[
-  {id:"a",nom:"Thierno",color:PAL[0],photo:PH1,poster:PO1},
-  {id:"b",nom:"Ousmane Ba",color:PAL[1],photo:PH2,poster:PO2}],ev:[],voted:false});
-let S=def();
-try{const r=JSON.parse(localStorage.getItem(KEY)||"null");if(r&&Array.isArray(r.ev))S={...def(),ev:r.ev,voted:!!r.voted}}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-let pick=null,pulse=null,pulseUntil=0;
+/* ============================================================
+   ⚠️  CONFIGUREZ ICI VOTRE PROJET FIREBASE
+   Console Firebase → Paramètres du projet → Vos applications (Web)
+   Puis Realtime Database → Créer une base → Règles (voir plus bas)
+   ============================================================ */
+<script type="module">
+  // Import the functions you need from the SDKs you need
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+  import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-analytics.js";
+  // TODO: Add SDKs for Firebase products that you want to use
+  // https://firebase.google.com/docs/web/setup#available-libraries
 
-/* anti double vote : mémorisé à 3 endroits (localStorage, cookie, IndexedDB) */
-const seen=()=>{try{if(localStorage.getItem(VK))return true}catch(e){}return document.cookie.indexOf(VK+"=1")>-1};
-function mark(){
-  try{localStorage.setItem(VK,"1")}catch(e){}
-  document.cookie=VK+"=1;max-age=63072000;path=/;SameSite=Lax";
-  try{const q=indexedDB.open(VK,1);q.onupgradeneeded=()=>q.result.createObjectStore("s");q.onsuccess=()=>{try{q.result.transaction("s","readwrite").objectStore("s").put(1,"v")}catch(e){}}}catch(e){}
+  // Your web app's Firebase configuration
+  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+  const firebaseConfig = {
+    apiKey: "AIzaSyBd-voLVXybON0pZkl9DI22MLx7zsND9PE",
+    authDomain: "sondage-ada.firebaseapp.com",
+    databaseURL: "https://sondage-ada-default-rtdb.firebaseio.com",
+    projectId: "sondage-ada",
+    storageBucket: "sondage-ada.firebasestorage.app",
+    messagingSenderId: "989145659866",
+    appId: "1:989145659866:web:0f1f20c23094ce9cb6e8e3",
+    measurementId: "G-ZZZN9GJK51"
+  };
+
+  // Initialize Firebase
+  const app = initializeApp(firebaseConfig);
+  const analytics = getAnalytics(app);
+</script>
+
+/* ============================================================
+   RÈGLES REALTIME DATABASE (à coller dans l’onglet "Règles") :
+
+   {
+     "rules": {
+       "sondage": {
+         "votes": {
+           ".read": true,
+           "$device": {
+             ".write": true,
+             ".validate": "newData.hasChildren(['c','t']) && newData.child('c').isString() && newData.child('c').val().length <= 20 && newData.child('t').isNumber()"
+           }
+         }
+       }
+     }
+   }
+   ============================================================ */
+
+const $  = id => document.getElementById(id);
+const esc = s => String(s).replace(/[<>&"']/g, c => ({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;","'":"&apos;"}[c]));
+const svgUri = s => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s);
+const initial = (n,col) => svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><circle cx="60" cy="60" r="60" fill="${col}"/><text x="60" y="80" font-size="58" font-weight="800" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">${esc((String(n).trim()[0]||"?").toUpperCase())}</text></svg>`);
+const photoOf = c => c.photo || initial(c.nom, c.color);
+const nameOf  = id => (CANDS.find(c => c.id === id) || {nom:"?"}).nom;
+
+/* ---------------- constantes de tracé ---------------- */
+const WIN  = 15;     // fenêtre affichée (secondes)
+const RAMP = 1200;   // durée d’animation d’un vote (ms)
+const STEP = 0.25;   // pas d’échantillonnage (s)
+const L = 56, R = 960, T = 30, B = 390, XN = 520;
+const PPS = (XN - L) / WIN;
+const yOf = v => B - (Math.max(0, Math.min(100, v)) / 100) * (B - T);
+
+const CANDS = [
+  { id:"a", nom:"Thierno",    color:"#2563eb", photo:"thierno.jpg", poster:"affiche-thierno.jpg" },
+  { id:"b", nom:"Ousmane Ba", color:"#ef6b5b", photo:"ousmane.jpg", poster:"affiche-ousmane.jpg" }
+];
+const IDX = {}; CANDS.forEach((c,i) => IDX[c.id] = i);
+
+/* ---------------- état ---------------- */
+const state = { ev: [], voted:false, pick:null, online:false };
+let pulse = null, pulseUntil = 0;
+let clockOffset = 0;                 // décalage horloge serveur / client
+const nowMs = () => Date.now() + clockOffset;
+
+/* ---------------- stockage local ---------------- */
+const K_EV = "sondage_ada_ev_v3", K_VK = "ada_voted_v3", K_DK = "ada_device_v3", K_PEND = "ada_pending_v3";
+const lsGet = k => { try { return localStorage.getItem(k); } catch(e) { return null; } };
+const lsSet = (k,v) => { try { localStorage.setItem(k,v); } catch(e){} };
+const cookie = k => { const m = document.cookie.match(new RegExp("(?:^|;\\s*)" + k + "=([^;]*)")); return m ? decodeURIComponent(m[1]) : null; };
+const setCookie = (k,v) => { document.cookie = k + "=" + encodeURIComponent(v) + ";max-age=63072000;path=/;SameSite=Lax"; };
+
+/* identifiant d’appareil stable → 1 seule voix par appareil côté serveur */
+const ME = (() => {
+  let id = lsGet(K_DK) || cookie(K_DK);
+  if (!id) id = "d" + Date.now().toString(36) + Math.random().toString(36).slice(2,10);
+  lsSet(K_DK, id); setCookie(K_DK, id);
+  return id;
+})();
+const seenLocally = () => lsGet(K_VK) === "1" || cookie(K_VK) === "1";
+const markLocally = () => { lsSet(K_VK,"1"); setCookie(K_VK,"1"); };
+const readPending = () => { try { return JSON.parse(lsGet(K_PEND) || "null"); } catch(e){ return null; } };
+const saveLocal   = () => { try { lsSet(K_EV, JSON.stringify(state.ev.slice(-2000))); } catch(e){} };
+
+/* ---------------- cache des cumuls (perf) ---------------- */
+let CACHE = { list: [] };
+function rebuildCache(){
+  const cnt = new Array(CANDS.length).fill(0);
+  const list = [];
+  for (const e of state.ev){
+    const i = IDX[e.c];
+    if (i === undefined) continue;
+    cnt[i]++;
+    list.push({ t: e.t, cnt: cnt.slice() });
+  }
+  CACHE.list = list;
 }
-if(seen())S.voted=true;
-try{const q=indexedDB.open(VK,1);q.onupgradeneeded=()=>q.result.createObjectStore("s");q.onsuccess=()=>{try{const g=q.result.transaction("s").objectStore("s").get("v");g.onsuccess=()=>{if(g.result&&!S.voted){S.voted=true;save();labels()}}}catch(e){}}}catch(e){}
 
-const ease=k=>k*k*(3-2*k);
-function pct(t){
-  const n=S.cands.length,idx={};S.cands.forEach((c,i)=>idx[c.id]=i);
-  let cnt=Array(n).fill(0),from=Array(n).fill(0),to=Array(n).fill(0),st=0;
-  for(const e of S.ev){if(e.t>t)break;if(!(e.c in idx))continue;
-    const k=ease(Math.min(1,(e.t-st)/RAMP));from=from.map((f,i)=>f+(to[i]-f)*k);
-    cnt[idx[e.c]]++;const tot=cnt.reduce((a,b)=>a+b,0);to=cnt.map(c=>c/tot*100);st=e.t}
-  const k=ease(Math.max(0,Math.min(1,(t-st)/RAMP)));
-  return {v:from.map((f,i)=>f+(to[i]-f)*k),cnt};
+const ease = k => { k = k < 0 ? 0 : k > 1 ? 1 : k; return k*k*(3-2*k); };
+
+/* pourcentage à l’instant t (avec animation), en partant de l’index minIdx */
+function percentagesAt(t, minIdx){
+  const n = CANDS.length, list = CACHE.list;
+  let cnt = minIdx > 0 ? list[minIdx-1].cnt : new Array(n).fill(0);
+  const tot0 = cnt.reduce((a,b)=>a+b, 0);
+  let from = tot0 ? cnt.map(v => v / tot0 * 100) : new Array(n).fill(0);
+  let to = from.slice();
+  let st = minIdx > 0 ? list[minIdx-1].t : (list.length ? list[minIdx].t : t);
+  let touched = false;
+
+  for (let i = minIdx; i < list.length; i++){
+    const e = list[i];
+    if (e.t > t) break;
+    const k = ease((e.t - st) / RAMP);
+    for (let j = 0; j < n; j++) from[j] = from[j] + (to[j] - from[j]) * k;
+    const sum = e.cnt.reduce((a,b)=>a+b, 0) || 1;
+    for (let j = 0; j < n; j++) to[j] = e.cnt[j] / sum * 100;
+    cnt = e.cnt; st = e.t; touched = true;
+  }
+  if (!touched) return { v: from, cnt };
+  const k = ease((t - st) / RAMP);
+  return { v: from.map((f,i) => f + (to[i] - f) * k), cnt };
 }
-function path(p,T,B){let d=`M${p[0].x.toFixed(1)} ${p[0].y.toFixed(1)}`;const c=y=>Math.max(T,Math.min(B,y));
-  for(let i=0;i<p.length-1;i++){const p0=p[i-1]||p[i],p1=p[i],p2=p[i+1],p3=p[i+2]||p2;
-    d+=` C${(p1.x+(p2.x-p0.x)/6).toFixed(1)} ${c(p1.y+(p2.y-p0.y)/6).toFixed(1)},${(p2.x-(p3.x-p1.x)/6).toFixed(1)} ${c(p2.y-(p3.y-p1.y)/6).toFixed(1)},${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`}
-  return d}
 
+function pathOf(p, top, bot){
+  const cl = y => Math.max(top, Math.min(bot, y));
+  let d = `M${p[0].x.toFixed(1)} ${p[0].y.toFixed(1)}`;
+  for (let i = 0; i < p.length - 1; i++){
+    const p0 = p[i-1] || p[i], p1 = p[i], p2 = p[i+1], p3 = p[i+2] || p2;
+    d += ` C${(p1.x + (p2.x-p0.x)/6).toFixed(1)} ${cl(p1.y + (p2.y-p0.y)/6).toFixed(1)},`
+       + `${(p2.x - (p3.x-p1.x)/6).toFixed(1)} ${cl(p2.y - (p3.y-p1.y)/6).toFixed(1)},`
+       + `${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+/* ---------------- construction du SVG (une seule fois) ---------------- */
+let chartEls = null;
+function buildChart(){
+  const svg = $("chart");
+  let h = `<g id="gGrid"></g><g id="gPaths">`;
+  CANDS.forEach(c => { h += `<path data-p="${c.id}" fill="none" stroke="${c.color}" stroke-linecap="round" stroke-linejoin="round"/>`; });
+  h += `</g><g id="gMarks">`;
+  CANDS.forEach(c => {
+    h += `<g data-k="${c.id}" style="cursor:pointer">`
+       +   `<line stroke="${c.color}" stroke-width="3" stroke-dasharray="5 5"/>`
+       +   `<circle class="mDot" r="6" fill="#fff" stroke="${c.color}" stroke-width="3.5"/>`
+       +   `<circle class="mBg" fill="#fff"/>`
+       +   `<circle class="mRing" fill="none" stroke="${c.color}" stroke-width="5"/>`
+       +   `<clipPath id="cp-${c.id}"><circle class="mClip"/></clipPath>`
+       +   `<image class="mPh" preserveAspectRatio="xMidYMid slice" clip-path="url(#cp-${c.id})" href="${esc(photoOf(c))}"/>`
+       +   `<text class="cl mT1"></text>`
+       +   `<text class="cl mT2" fill="${c.color}"></text>`
+       + `</g>`;
+  });
+  h += `</g>`;
+  svg.innerHTML = h;
+
+  chartEls = { grid: svg.querySelector("#gGrid"), path:{}, mark:{} };
+  CANDS.forEach(c => {
+    chartEls.path[c.id] = svg.querySelector(`[data-p="${c.id}"]`);
+    const g = svg.querySelector(`[data-k="${c.id}"]`);
+    chartEls.mark[c.id] = {
+      line: g.querySelector("line"),
+      dot:  g.querySelector(".mDot"),
+      bg:   g.querySelector(".mBg"),
+      ring: g.querySelector(".mRing"),
+      clip: g.querySelector(".mClip"),
+      ph:   g.querySelector(".mPh"),
+      t1:   g.querySelector(".mT1"),
+      t2:   g.querySelector(".mT2")
+    };
+  });
+}
+
+/* ---------------- rendu ---------------- */
 function render(){
-  const now=Date.now(),n=S.cands.length;
-  const L=56,R=960,T=30,B=390,XN=520,PPS=(XN-L)/WIN,y=v=>B-v/100*(B-T);
-  const STEP=0.25,hist=[];
-  for(let k=0;k<=WIN/STEP;k++){const s=WIN-k*STEP;hist.push({x:XN-s*PPS,v:pct(now-s*1000).v})}
-  const cur=pct(now);
-  let h="";
-  for(let p=0;p<=100;p+=10)h+=`<line class="gl" x1="${L}" x2="${R}" y1="${y(p)}" y2="${y(p)}"/><text class="ax" x="${L-10}" y="${y(p)+4}" text-anchor="end">${p}%</text>`;
-  for(let t=Math.ceil((now-WIN*1000)/2000)*2000;t<=now+(R-XN)/PPS*1000;t+=2000){const px=XN+(t-now)/1000*PPS;if(px<L||px>R)continue;
-    const s=new Date(t).toLocaleTimeString("fr-FR",{minute:"2-digit",second:"2-digit"});
-    h+=`<line class="gl" x1="${px.toFixed(1)}" x2="${px.toFixed(1)}" y1="${T}" y2="${B}"/><text class="ax" x="${px.toFixed(1)}" y="${B+20}" text-anchor="middle">${s}</text>`}
-  h+=`<line x1="${XN}" x2="${XN}" y1="${T}" y2="${B}" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4"/><text class="ax" x="${XN}" y="${B+40}" text-anchor="middle">maintenant</text>`;
-  const hot=Date.now()<pulseUntil;
-  const W=n<=3?4:3,off=i=>(i-(n-1)/2)*W;
-  S.cands.forEach((c,i)=>{const pts=hist.map(q=>({x:q.x,y:y(q.v[i])+off(i)}));
-    h+=`<path d="${path(pts,T,B)}" fill="none" stroke="${c.color}" stroke-width="${hot&&pulse===c.id?7:W}" stroke-linecap="round" stroke-linejoin="round"/>`});
-  const rr=n>4?30:38,GAP=rr*2+4,TOP=rr+10,BOT=B+8;
-  const MID=(T+B)/2,want=cur.v.map(v=>MID+(y(v)-MID)*.5);
-  const ord=want.map((_,i)=>i).sort((a,b)=>want[a]-want[b]||a-b),ys=Array(n);let prev=-1e9;
-  ord.forEach(i=>{ys[i]=Math.max(want[i],prev+GAP);prev=ys[i]});
-  const dd=want.reduce((a,b)=>a+b,0)/n-ys.reduce((a,b)=>a+b,0)/n;
-  for(let i=0;i<n;i++)ys[i]+=dd;
-  for(let k=n-1,lim=BOT;k>=0;k--,lim-=GAP){const i=ord[k];ys[i]=Math.min(ys[i],lim)}
-  ord.forEach((i,k)=>{ys[i]=Math.max(ys[i],TOP+k*GAP)});
-  S.cands.forEach((c,i)=>{const cx=XN,cy=y(cur.v[i])+off(i),yy=ys[i];
-    const nm=c.nom.length>16?c.nom.slice(0,15)+"…":c.nom;
-    const r=cur.cnt.some(q=>q>0)?1+cur.v.filter(w=>w>cur.v[i]+.05).length:0;
-    h+=`<g data-k="${c.id}" style="cursor:pointer"><line x1="${cx}" x2="${cx}" y1="${cy}" y2="${yy}" stroke="${c.color}" stroke-width="3" stroke-dasharray="5 5"/><circle cx="${cx}" cy="${cy}" r="6" fill="#fff" stroke="${c.color}" stroke-width="3.5"/><circle cx="${cx}" cy="${yy}" r="${rr+1}" fill="#fff"/><circle cx="${cx}" cy="${yy}" r="${rr}" fill="none" stroke="${c.color}" stroke-width="5"/><clipPath id="cp${i}"><circle cx="${cx}" cy="${yy}" r="${rr-5}"/></clipPath><image href="${esc(photoOf(c))}" x="${cx-rr+5}" y="${yy-rr+5}" width="${(rr-5)*2}" height="${(rr-5)*2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#cp${i})"/><text class="cl" x="${cx+rr+14}" y="${yy-4}">${r?(r===1?"1er":r+"e")+" · ":""}${esc(nm)}</text><text class="cl" x="${cx+rr+14}" y="${yy+20}" fill="${c.color}">(${Math.round(cur.v[i])}%)</text></g>`});
-  $("chart").innerHTML=h;
-  const tv=cur.cnt.reduce((a,b)=>a+b,0);
-  $("tot").textContent=`● En direct · ${tv} vote${tv>1?"s":""}`;
+  if (!chartEls) return;
+  const now  = nowMs();
+  const n    = CANDS.length;
+  const list = CACHE.list;
+
+  // on ne traite que les votes encore dans la fenêtre (+ marge d’animation)
+  const startTime = now - WIN*1000 - RAMP;
+  let minIdx = list.length;
+  while (minIdx > 0 && list[minIdx-1].t >= startTime) minIdx--;
+
+  /* --- grille --- */
+  let g = "";
+  for (let p = 0; p <= 100; p += 10){
+    const y = yOf(p);
+    g += `<line class="gl" x1="${L}" x2="${R}" y1="${y}" y2="${y}"/>`
+      +  `<text class="ax" x="${L-10}" y="${y+4}" text-anchor="end">${p}%</text>`;
+  }
+  const tStart = Math.ceil((now - WIN*1000) / 2000) * 2000;
+  const tEnd   = now + ((R - XN) / PPS) * 1000;
+  for (let t = tStart; t <= tEnd; t += 2000){
+    const px = XN + (t - now) / 1000 * PPS;
+    if (px < L || px > R) continue;
+    g += `<line class="gl" x1="${px.toFixed(1)}" x2="${px.toFixed(1)}" y1="${T}" y2="${B}"/>`
+      +  `<text class="ax" x="${px.toFixed(1)}" y="${B+20}" text-anchor="middle">`
+      +  new Date(t).toLocaleTimeString("fr-FR",{minute:"2-digit",second:"2-digit"}) + `</text>`;
+  }
+  g += `<line x1="${XN}" x2="${XN}" y1="${T}" y2="${B}" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4"/>`
+    +  `<text class="ax" x="${XN}" y="${B+40}" text-anchor="middle">maintenant</text>`;
+  chartEls.grid.innerHTML = g;
+
+  /* --- courbes --- */
+  const steps = Math.round(WIN / STEP);
+  const hist = [];
+  for (let k = 0; k <= steps; k++){
+    const t = now - (steps - k) * STEP * 1000;
+    hist.push({ x: XN - (now - t) / 1000 * PPS, v: percentagesAt(t, minIdx).v });
+  }
+  const hot = Date.now() < pulseUntil;
+  const W   = n <= 3 ? 4 : 3;
+  const off = i => (i - (n - 1) / 2) * W;
+
+  CANDS.forEach((c, i) => {
+    const pts = hist.map(q => ({ x: q.x, y: yOf(q.v[i]) + off(i) }));
+    const el  = chartEls.path[c.id];
+    el.setAttribute("d", pathOf(pts, T, B));
+    el.setAttribute("stroke-width", (hot && pulse === c.id) ? 7 : W);
+  });
+
+  /* --- pastilles (anti-chevauchement) --- */
+  const cur = percentagesAt(now, minIdx);
+  const rr = 38, GAP = rr * 2 + 6, TOP = rr + 14, BOT = B + 4, MID = (T + B) / 2;
+  const want = cur.v.map(v => MID + (yOf(v) - MID) * 0.5);
+  const ord  = want.map((_, i) => i).sort((a, b) => want[a] - want[b] || a - b);
+  const ys   = new Array(n);
+  let prev = -1e9;
+  ord.forEach(i => { ys[i] = Math.max(want[i], prev + GAP); prev = ys[i]; });
+  const shift = (want.reduce((a,b)=>a+b,0) - ys.reduce((a,b)=>a+b,0)) / n;
+  for (let i = 0; i < n; i++) ys[i] += shift;
+  for (let k = n - 1, lim = BOT; k >= 0; k--, lim -= GAP) ys[ord[k]] = Math.min(ys[ord[k]], lim);
+  ord.forEach((i, k) => { ys[i] = Math.max(ys[i], TOP + k * GAP); });
+
+  const total = cur.cnt.reduce((a,b)=>a+b, 0);
+
+  CANDS.forEach((c, i) => {
+    const m = chartEls.mark[c.id];
+    const cx = XN, cy = yOf(cur.v[i]) + off(i), yy = ys[i];
+    const rank = total ? 1 + cur.v.filter(w => w > cur.v[i] + 0.05).length : 0;
+    const nm = c.nom.length > 16 ? c.nom.slice(0,15) + "…" : c.nom;
+
+    m.line.setAttribute("x1", cx); m.line.setAttribute("x2", cx);
+    m.line.setAttribute("y1", cy); m.line.setAttribute("y2", yy);
+    m.dot.setAttribute("cx", cx);  m.dot.setAttribute("cy", cy);
+    m.bg.setAttribute("cx", cx);   m.bg.setAttribute("cy", yy);   m.bg.setAttribute("r", rr + 1);
+    m.ring.setAttribute("cx", cx); m.ring.setAttribute("cy", yy); m.ring.setAttribute("r", rr);
+    m.clip.setAttribute("cx", cx); m.clip.setAttribute("cy", yy); m.clip.setAttribute("r", rr - 5);
+    m.ph.setAttribute("x", cx - rr + 5); m.ph.setAttribute("y", yy - rr + 5);
+    m.ph.setAttribute("width", (rr - 5) * 2); m.ph.setAttribute("height", (rr - 5) * 2);
+    m.t1.setAttribute("x", cx + rr + 14); m.t1.setAttribute("y", yy - 4);
+    m.t1.textContent = (rank ? (rank === 1 ? "1er" : rank + "e") + " · " : "") + nm;
+    m.t2.setAttribute("x", cx + rr + 14); m.t2.setAttribute("y", yy + 20);
+    m.t2.textContent = "(" + Math.round(cur.v[i]) + "%)";
+  });
+
+  const live = $("tot");
+  live.textContent = (state.online ? "● En direct" : "● Hors ligne")
+                   + " · " + total + " vote" + (total > 1 ? "s" : "");
+  live.classList.toggle("off", !state.online);
 }
 
+/* ---------------- légende / boutons ---------------- */
 function labels(){
-  $("lg").innerHTML=S.cands.map(c=>`<div class="lg" data-id="${c.id}" style="color:${c.color}"><img src="${esc(photoOf(c))}" alt=""><span>${esc(c.nom)}</span></div>`).join("");
-  $("ch").innerHTML=S.cands.map(c=>`<button class="ch${pick===c.id?" on":""}" data-id="${c.id}"${S.voted?" disabled":""}><span class="ck">✓</span><img src="${esc(photoOf(c))}" alt=""><span>${esc(c.nom)}</span></button>`).join("");
-  $("go").disabled=!!S.voted;$("go").textContent=S.voted?"Vote enregistré ✔":"Valider le vote";
+  const lg = $("lg"), ch = $("ch");
+  if (lg.dataset.built !== "1"){
+    lg.innerHTML = CANDS.map(c =>
+      `<div class="lg" data-id="${c.id}" style="color:${c.color}"><img src="${esc(photoOf(c))}" alt=""><span>${esc(c.nom)}</span></div>`
+    ).join("");
+    ch.innerHTML = CANDS.map(c =>
+      `<button class="ch" data-id="${c.id}"><span class="ck">✓</span><img src="${esc(photoOf(c))}" alt=""><span>${esc(c.nom)}</span></button>`
+    ).join("");
+    lg.dataset.built = "1";
+  }
+  ch.querySelectorAll(".ch").forEach(el => {
+    el.classList.toggle("on", el.dataset.id === state.pick);
+    el.disabled = state.voted;
+  });
+  const go = $("go");
+  go.disabled = state.voted;
+  go.textContent = state.voted ? "Vote enregistré ✔" : "Valider le vote";
 }
-function toast(m){const t=$("toast");t.textContent=m;t.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("show"),2800)}
 
-$("ch").onclick=e=>{const b=e.target.closest(".ch");if(!b||S.voted)return;pick=b.dataset.id;labels()};
-$("lg").onclick=e=>{const l=e.target.closest(".lg");if(l)vid(l.dataset.id)};
-$("chart").addEventListener("pointerdown",e=>{const g=e.target.closest("[data-k]");if(g)vid(g.dataset.k)});
-$("go").onclick=()=>{
-  if(S.voted||seen()){S.voted=true;save();labels();toast("Vous avez déjà voté sur cet appareil.");return}
-  if(!pick){toast("Choisissez d’abord un candidat.");return}
-  S.ev.push({t:Date.now(),c:pick});S.voted=true;mark();save();
-  pulse=pick;pulseUntil=Date.now()+700;
-  toast(`✅ Vote validé pour ${S.cands.find(c=>c.id===pick).nom} !`);
-  pick=null;labels();render();
-};
+function toast(m){
+  const t = $("toast");
+  t.textContent = m; t.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 3000);
+}
+
+/* ---------------- Firebase ---------------- */
+let db = null;
+
+function initFirebase(){
+  try{
+    if (typeof firebase === "undefined") return false;
+    if (!firebaseConfig.databaseURL || /VOTRE_PROJET|COLLEZ_VOTRE/.test(firebaseConfig.databaseURL)) return false;
+    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    db = firebase.database();
+
+    // horloge serveur : indispensable pour que tous les clients voient la même courbe
+    db.ref(".info/serverTimeOffset").on("value", s => { clockOffset = Number(s.val()) || 0; }, () => {});
+
+    db.ref("sondage/votes").on("value", snap => {
+      const val = snap.val() || {};
+      const ev = [];
+      for (const k in val){
+        const o = val[k];
+        if (!o || typeof o !== "object" || !o.c) continue;
+        const t = Number(o.t);
+        ev.push({ t: Number.isFinite(t) && t > 0 ? t : nowMs(), c: String(o.c), id: k });
+      }
+      ev.sort((a, b) => a.t - b.t);
+
+      const prevLen = state.ev.length;
+      state.ev = ev;
+      state.online = true;
+
+      if (val[ME]){
+        state.voted = true; markLocally(); lsSet(K_PEND, "");
+      } else {
+        // vote émis hors-ligne → on l’envoie maintenant
+        const pend = readPending();
+        if (pend && pend.c){
+          db.ref("sondage/votes/" + ME)
+            .set({ c: pend.c, t: firebase.database.ServerValue.TIMESTAMP })
+            .then(() => lsSet(K_PEND, ""))
+            .catch(() => {});
+        }
+      }
+
+      if (ev.length > prevLen && ev.length){
+        pulse = ev[ev.length - 1].c; pulseUntil = Date.now() + 900;
+      }
+
+      rebuildCache(); saveLocal(); labels();
+    }, err => {
+      console.warn("Firebase (lecture) :", err);
+      state.online = false; labels();
+    });
+
+    return true;
+  } catch(e){
+    console.warn("Firebase (init) :", e);
+    return false;
+  }
+}
+
+function loadLocal(){
+  try{
+    const arr = JSON.parse(lsGet(K_EV) || "null");
+    if (Array.isArray(arr)){
+      state.ev = arr.filter(e => e && e.c && e.t)
+                    .map(e => ({ t: Number(e.t), c: String(e.c), id: String(e.id || ("l" + e.t)) }))
+                    .sort((a, b) => a.t - b.t);
+    }
+  } catch(e){}
+  if (seenLocally()) state.voted = true;
+  rebuildCache();
+}
+
+/* ---------------- vote ---------------- */
+function submitVote(){
+  if (state.voted){ toast("Vous avez déjà voté sur cet appareil."); return; }
+  if (!state.pick){ toast("Choisissez d’abord un candidat."); return; }
+
+  const cid = state.pick;
+  state.voted = true; markLocally();
+  lsSet(K_PEND, JSON.stringify({ c: cid }));
+  pulse = cid; pulseUntil = Date.now() + 900;
+  state.pick = null;
+
+  // affichage optimiste
+  const t = nowMs();
+  state.ev = state.ev.filter(e => e.id !== ME);
+  state.ev.push({ t, c: cid, id: ME });
+  state.ev.sort((a, b) => a.t - b.t);
+  rebuildCache(); labels(); render();
+
+  toast("✅ Vote validé pour " + nameOf(cid) + " !");
+
+  if (db){
+    db.ref("sondage/votes/" + ME)
+      .set({ c: cid, t: firebase.database.ServerValue.TIMESTAMP })
+      .then(() => { lsSet(K_PEND, ""); })
+      .catch(err => {
+        console.warn("Firebase (écriture) :", err);
+        toast("⚠️ Vote gardé en local — il sera envoyé dès le retour du réseau.");
+        saveLocal();
+      });
+  } else {
+    saveLocal();
+  }
+}
+
+/* ---------------- interactions ---------------- */
+$("ch").addEventListener("click", e => {
+  const b = e.target.closest(".ch");
+  if (!b || state.voted) return;
+  state.pick = (state.pick === b.dataset.id) ? null : b.dataset.id;
+  labels();
+});
+$("lg").addEventListener("click", e => {
+  const l = e.target.closest(".lg");
+  if (l) vid(l.dataset.id);
+});
+$("chart").addEventListener("pointerdown", e => {
+  const g = e.target.closest("[data-k]");
+  if (g) vid(g.dataset.k);
+});
+$("go").addEventListener("click", submitVote);
 
 function vid(id){
-  const c=S.cands.find(c=>c.id===id);if(!c)return;
-  $("vt").textContent=c.nom;$("pimg").src=c.poster||photoOf(c);$("mPh").classList.add("open");
+  const c = CANDS.find(c => c.id === id);
+  if (!c) return;
+  $("vt").textContent = c.nom;
+  $("pimg").src = c.poster || photoOf(c);
+  $("mPh").classList.add("open");
 }
-document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>$(b.dataset.x).classList.remove("open"));
-document.querySelectorAll(".mb").forEach(m=>m.addEventListener("click",e=>{if(e.target===m)m.classList.remove("open")}));
-labels();render();
-setInterval(render,50);
+document.querySelectorAll("[data-x]").forEach(b => b.onclick = () => $(b.dataset.x).classList.remove("open"));
+document.querySelectorAll(".mb").forEach(m => m.addEventListener("click", e => { if (e.target === m) m.classList.remove("open"); }));
+
+/* ---------------- démarrage ---------------- */
+loadLocal();          // affichage instantané depuis le cache
+buildChart();
+labels();
+render();
+
+if (!initFirebase()){
+  state.online = false;
+  console.info("Firebase non configuré → mode local (localStorage).");
+  labels();
+}
+
+setInterval(render, 50);
 </script>
 </body>
 </html>
